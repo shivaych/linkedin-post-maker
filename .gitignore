@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.local
+dist/
+.DS_Store
+*.log
+.tsbuildinfo
+
+# Generated drafts and image cache (kept out of repo, optional)
+out/
+.cache/

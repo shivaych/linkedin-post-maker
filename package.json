@@ -1,0 +1,30 @@
+{
+  "name": "mylynk-linkedin-post-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Weekly LinkedIn post generator for Sumanyu Madaan / mylynk.ai — culture-fit hiring takes anchored to Indian pop-culture trends.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "scout": "tsx src/scripts/scoutOnly.ts",
+    "test:slack": "tsx src/scripts/testSlack.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "fast-xml-parser": "^5.8.0",
+    "google-trends-api": "^4.9.2",
+    "googleapis": "^144.0.0",
+    "openai": "^4.73.0",
+    "snoowrap": "^1.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
