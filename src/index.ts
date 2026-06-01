@@ -30,9 +30,13 @@ async function main(): Promise<void> {
     try {
       const draft = await writePost(trend);
       try {
-        draft.imageDataUrl = await generateImage(draft.imagePrompt);
+        draft.imageDataUrl = await generateImage({
+          hook: draft.imageHook,
+          tagline: draft.imageTagline,
+          centerPrompt: draft.imageCenterPrompt,
+        });
       } catch (err) {
-        console.warn(`[run] image gen failed for "${trend.title}":`, (err as Error).message);
+        console.warn(`[run] image build failed for "${trend.title}":`, (err as Error).message);
       }
       drafts.push(draft);
     } catch (err) {

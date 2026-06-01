@@ -18,6 +18,9 @@ export interface RankedTrend {
 export interface DraftPost {
   trend: RankedTrend;
   postText: string;
-  imagePrompt: string;
+  imageHook: string;
+  imageTagline: string;
+  imageCenterPrompt: string;
   imageDataUrl?: string;
+  imagePublicUrl?: string;
 }

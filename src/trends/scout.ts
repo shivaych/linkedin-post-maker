@@ -1,20 +1,19 @@
-import { fetchRedditTrends } from "./reddit.js";
 import { fetchGoogleTrendsIndia } from "./googleTrends.js";
-import { fetchYouTubeTrendingIndia } from "./youtube.js";
 import { fetchHackerNewsTrends } from "./hackerNews.js";
 import { fetchRssTrends } from "./rss.js";
 import type { RawTrend } from "../lib/types.js";
 
+// Reddit dropped 2026-05-28: Responsible Builder Policy made app creation friction,
+// and RSS + HN already yield 60+ deduped trends per run.
+
 export async function scoutTrends(): Promise<RawTrend[]> {
-  const [reddit, gtrends, youtube, hn, rss] = await Promise.all([
-    fetchRedditTrends(),
+  const [gtrends, hn, rss] = await Promise.all([
     fetchGoogleTrendsIndia(),
-    fetchYouTubeTrendingIndia(),
     fetchHackerNewsTrends(),
     fetchRssTrends(),
   ]);
 
-  const all = [...reddit, ...gtrends, ...youtube, ...hn, ...rss];
+  const all = [...gtrends, ...hn, ...rss];
 
   const seen = new Set<string>();
   const deduped: RawTrend[] = [];
@@ -26,7 +25,7 @@ export async function scoutTrends(): Promise<RawTrend[]> {
   }
 
   console.log(
-    `[scout] reddit=${reddit.length} gtrends=${gtrends.length} youtube=${youtube.length} hn=${hn.length} rss=${rss.length} total=${deduped.length}`
+    `[scout] gtrends=${gtrends.length} hn=${hn.length} rss=${rss.length} total=${deduped.length}`
   );
   return deduped;
 }

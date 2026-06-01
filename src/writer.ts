@@ -2,17 +2,13 @@ import { openai } from "./lib/openai.js";
 import { config } from "./lib/config.js";
 import { styleGuide } from "./voice/styleGuide.js";
 import { pastPosts } from "./voice/pastPosts.js";
-import { applyEmphasisToUnicode } from "./lib/unicode.js";
+import { applyEmphasisToUnicode, stripDashes } from "./lib/unicode.js";
 import type { RankedTrend, DraftPost } from "./lib/types.js";
 
 const FEW_SHOT_COUNT = 4;
 
 function pickFewShot(trend: RankedTrend): string[] {
-  const sorted = [...pastPosts].sort((a, b) => {
-    const aHas = relevance(a, trend);
-    const bHas = relevance(b, trend);
-    return bHas - aHas;
-  });
+  const sorted = [...pastPosts].sort((a, b) => relevance(b, trend) - relevance(a, trend));
   return sorted.slice(0, FEW_SHOT_COUNT);
 }
 
@@ -28,23 +24,26 @@ function relevance(post: string, trend: RankedTrend): number {
 
 const WRITER_SYSTEM = `${styleGuide}
 
-# Image prompt
-After the post, ALSO output a single-line image prompt for an accompanying square (1024x1024) LinkedIn image.
-Style: clean, modern, brandable, square aspect. Subtle visual metaphor tied to the trend + a one-line piece of typography pulled from the post. Avoid stock-photo feel. Avoid faces of real people. Indian cultural visual cues welcome when the trend warrants. Earthy/professional palette.
+# Companion image
+The post will be paired with a 1200x1200 LinkedIn graphic in mylynk.ai's house style: cream paper background, bold serif text TOP and BOTTOM, single central illustration, real mylynk.ai logo at the bottom.
+You must output three short pieces for the image:
+- imageHook: 4–10 words. Bold statement that sits at the top of the image. Should mirror the post's opening hook but tighter. Example: "Some players save matches. Some save the season."
+- imageTagline: 3–8 words. Bottom-of-image payoff/CTA. Crisp. Example: "Hire for the season!" or "No more sambar-paneer hires."
+- imageCenterPrompt: ONE LINE describing the single central illustration. NO text, NO logos, NO real faces, NO multiple subjects. Strong silhouette / flat editorial style. Example: "cricket batsman silhouette in mid-shot, side view" or "two Indian curry bowls labeled sambar and paneer with a plus sign between them"
 
-# Final output format (STRICT)
-Return JSON with two keys:
+Use plain English in these three fields (no markdown emphasis, no unicode bold) — they will be rendered as image text and don't need transformation.
+
+# Final output (STRICT JSON, no prose)
 {
-  "postText": "<the full post body with **markdown bold** and *markdown italic*, ending with the hashtag block>",
-  "imagePrompt": "<one line>"
-}
-No prose outside the JSON.`;
+  "postText": "<full post with **bold** / *italic*, ending with hashtag block>",
+  "imageHook": "<top text>",
+  "imageTagline": "<bottom text>",
+  "imageCenterPrompt": "<one line>"
+}`;
 
 export async function writePost(trend: RankedTrend): Promise<DraftPost> {
   const examples = pickFewShot(trend);
-  const examplesBlock = examples
-    .map((p, i) => `--- EXAMPLE ${i + 1} ---\n${p}`)
-    .join("\n\n");
+  const examplesBlock = examples.map((p, i) => `--- EXAMPLE ${i + 1} ---\n${p}`).join("\n\n");
 
   const userMsg = `# Trend
 Title: ${trend.title}
@@ -69,10 +68,12 @@ Write the LinkedIn post for the trend above. Follow the style guide. Return the 
         schema: {
           type: "object",
           additionalProperties: false,
-          required: ["postText", "imagePrompt"],
+          required: ["postText", "imageHook", "imageTagline", "imageCenterPrompt"],
           properties: {
-            postText: { type: "string", description: "Full LinkedIn post with markdown **bold** and *italic*, ending with hashtag block." },
-            imagePrompt: { type: "string", description: "Single-line image prompt for the accompanying square graphic." },
+            postText: { type: "string" },
+            imageHook: { type: "string" },
+            imageTagline: { type: "string" },
+            imageCenterPrompt: { type: "string" },
           },
         },
       },
@@ -84,11 +85,22 @@ Write the LinkedIn post for the trend above. Follow the style guide. Return the 
   });
 
   const content = res.choices[0]?.message?.content ?? "{}";
-  const parsed = JSON.parse(content) as { postText?: string; imagePrompt?: string };
-  if (!parsed.postText || !parsed.imagePrompt) {
+  const parsed = JSON.parse(content) as {
+    postText?: string;
+    imageHook?: string;
+    imageTagline?: string;
+    imageCenterPrompt?: string;
+  };
+
+  if (!parsed.postText || !parsed.imageHook || !parsed.imageTagline || !parsed.imageCenterPrompt) {
     throw new Error(`writer: malformed output: ${content.slice(0, 200)}`);
   }
 
-  const finalText = applyEmphasisToUnicode(parsed.postText);
-  return { trend, postText: finalText, imagePrompt: parsed.imagePrompt };
+  return {
+    trend,
+    postText: applyEmphasisToUnicode(parsed.postText),
+    imageHook: stripDashes(parsed.imageHook),
+    imageTagline: stripDashes(parsed.imageTagline),
+    imageCenterPrompt: parsed.imageCenterPrompt,
+  };
 }

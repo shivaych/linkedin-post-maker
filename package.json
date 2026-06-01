@@ -17,6 +17,7 @@
     "google-trends-api": "^4.9.2",
     "googleapis": "^144.0.0",
     "openai": "^4.73.0",
+    "sharp": "^0.34.5",
     "snoowrap": "^1.23.0"
   },
   "devDependencies": {

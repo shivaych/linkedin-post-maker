@@ -37,11 +37,26 @@ export function toSansItalic(s: string): string {
   return transform(s, SANS_ITALIC_UPPER, SANS_ITALIC_LOWER);
 }
 
+// Strips dashes that make output read as AI-written: em-dashes (—), en-dashes (–),
+// and the spaced-hyphen ( - ) construct used as a dash. Leaves compound-word
+// hyphens (end-to-end, BFSI-focused) untouched. Belt-and-suspenders pass on
+// top of the explicit style-guide instruction.
+export function stripDashes(input: string): string {
+  return input
+    .replace(/\s*[—–]\s*/g, ", ")
+    .replace(/ +- +/g, ", ")
+    .replace(/,\s*,/g, ",")
+    .replace(/,\s*\./g, ".")
+    .replace(/,\s*\?/g, "?")
+    .replace(/,\s*!/g, "!");
+}
+
 // Converts a LinkedIn-bound post written with markdown emphasis into
 // LinkedIn-rendering unicode. **bold** -> 𝗯𝗼𝗹𝗱, *italic* -> 𝘪𝘵𝘢𝘭𝘪𝘤.
 // Handles inner whitespace and punctuation; non-ASCII chars pass through.
 export function applyEmphasisToUnicode(input: string): string {
-  let out = input.replace(/\*\*([^*\n][^*\n]*?)\*\*/g, (_, inner) => toSansBold(inner));
+  const cleaned = stripDashes(input);
+  let out = cleaned.replace(/\*\*([^*\n][^*\n]*?)\*\*/g, (_, inner) => toSansBold(inner));
   out = out.replace(/(^|[^*])\*([^*\n][^*\n]*?)\*(?!\*)/g, (_m, pre, inner) => pre + toSansItalic(inner));
   return out;
 }

@@ -13,7 +13,9 @@ const dummy: DraftPost = {
     bucket: "other",
   },
   postText: "If you can see this in Slack, delivery is wired correctly. ✅",
-  imagePrompt: "n/a",
+  imageHook: "Test",
+  imageTagline: "Probe",
+  imageCenterPrompt: "n/a",
 };
 
 deliverToSlack({ weekLabel: "test", drafts: [dummy] }).then(() => {
