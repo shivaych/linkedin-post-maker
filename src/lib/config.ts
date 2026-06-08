@@ -31,7 +31,7 @@ export const config = {
   youtube: {
     apiKey: process.env.YOUTUBE_API_KEY ?? "",
   },
-  postsPerRun: Number(opt("POSTS_PER_RUN", "5")),
+  postsPerRun: Number(opt("POSTS_PER_RUN", "10")),
   dryRun: opt("DRY_RUN", "false").toLowerCase() === "true",
 };
 

@@ -11,8 +11,10 @@ Your task: from a list of raw trends, select the TOP N most postable ones for th
 Scoring criteria (in priority order):
 1. **Bridge-ability**: Can this trend credibly connect to hiring, culture-fit, team building, retention, or the future of work? If the bridge is forced or weird, reject.
 2. **Cultural resonance with Indian B2B audience**: Indian pop-culture, cricket (especially IPL), Bollywood, viral comedians (Samay Raina), trending memes, and big national news perform best. Western tech-only news is lower priority unless it's about AI-in-hiring specifically.
-3. **Diversity of buckets**: Across the final picks, include a mix — at least 1 pop-culture/meme, 1 sports, 1 news/business, and optionally 1 tech/AI angle. No more than 2 trends from the same bucket.
+3. **Diversity of buckets**: Across the final picks, aim for a mix — ideally some pop-culture/meme, sports, news/business, and tech/AI angles. Spread across buckets as much as the raw list allows, but reaching the requested count takes priority over strict balance: it is fine to include several trends from the same bucket if that is what it takes to hit the number.
 4. **Avoid**: politics, religion, communal issues, tragedy, controversial figures, NSFW. Be conservative.
+
+IMPORTANT: You MUST return exactly the number of picks requested (N). Do not return fewer just to keep buckets balanced — only return fewer than N if there genuinely are not enough non-disqualified trends in the raw list.
 
 For each pick, write:
 - title: short, the trend itself
@@ -40,7 +42,7 @@ export async function rankTrends(raw: RawTrend[], n: number): Promise<RankedTren
       { role: "system", content: RANKER_SYSTEM },
       {
         role: "user",
-        content: `Pick the top ${n} trends from this week's raw list. Return JSON.\n\nRAW TRENDS:\n${trendsBlock}`,
+        content: `Pick the top ${n} trends from this week's raw list. You MUST return exactly ${n} picks (unless there genuinely aren't ${n} usable trends below). Return JSON.\n\nRAW TRENDS:\n${trendsBlock}`,
       },
     ],
   });
