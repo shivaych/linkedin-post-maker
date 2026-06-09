@@ -1,9 +1,8 @@
 name: Weekly LinkedIn Draft Generation
 
 on:
-  schedule:
-    # Sunday 6:00 PM IST = Sunday 12:30 PM UTC
-    - cron: "30 12 * * 0"
+  # Scheduling moved to PM2 (cron_restart "30 12 * * 0") on the self-hosted
+  # server. Schedule trigger removed to avoid double runs; manual trigger kept.
   workflow_dispatch: {}
 
 jobs:
