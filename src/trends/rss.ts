@@ -1,19 +1,43 @@
 import { XMLParser } from "fast-xml-parser";
-import type { RawTrend } from "../lib/types.js";
+import type { RawTrend, TrendCategory } from "../lib/types.js";
 
 interface FeedConfig {
   name: string;
   url: string;
   limit: number;
+  category: TrendCategory;
 }
 
+// Broad source mix so the ranker has a genuinely diverse menu. Cricket/sports
+// is deliberately a small slice now (it used to dominate the pool). Per-feed
+// failures are non-fatal (fetchFeed returns []), so an occasionally flaky feed
+// just drops out for that run.
 const FEEDS: FeedConfig[] = [
-  { name: "TOI Top", url: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", limit: 10 },
-  { name: "TOI Entertainment", url: "https://timesofindia.indiatimes.com/rssfeeds/1081479906.cms", limit: 8 },
-  { name: "TOI Sports", url: "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", limit: 8 },
-  { name: "ESPN Cricinfo", url: "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", limit: 8 },
-  { name: "Indian Express", url: "https://indianexpress.com/feed/", limit: 8 },
-  { name: "The Hindu National", url: "https://www.thehindu.com/news/national/feeder/default.rss", limit: 6 },
+  // General India news
+  { name: "TOI Top", url: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", limit: 8, category: "top-news" },
+  { name: "Indian Express", url: "https://indianexpress.com/feed/", limit: 6, category: "top-news" },
+  { name: "The Hindu National", url: "https://www.thehindu.com/news/national/feeder/default.rss", limit: 5, category: "top-news" },
+
+  // Business / startup / economy
+  { name: "ET Startups", url: "https://economictimes.indiatimes.com/small-biz/startups/rssfeeds/11993050.cms", limit: 6, category: "startup" },
+  { name: "YourStory", url: "https://yourstory.com/feed", limit: 6, category: "startup" },
+  { name: "Inc42", url: "https://inc42.com/feed/", limit: 5, category: "startup" },
+  { name: "Moneycontrol Business", url: "https://www.moneycontrol.com/rss/business.xml", limit: 5, category: "business" },
+  { name: "ET Markets", url: "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", limit: 4, category: "business" },
+
+  // Entertainment / culture beyond cricket
+  { name: "TOI Entertainment", url: "https://timesofindia.indiatimes.com/rssfeeds/1081479906.cms", limit: 5, category: "entertainment" },
+  { name: "Film Companion", url: "https://www.filmcompanion.in/feed", limit: 4, category: "entertainment" },
+  { name: "Bollywood Hungama", url: "https://www.bollywoodhungama.com/rss/news.xml", limit: 4, category: "entertainment" },
+
+  // Science / world / "did you know"
+  { name: "ScienceDaily Top", url: "https://www.sciencedaily.com/rss/top.xml", limit: 5, category: "science" },
+  { name: "BBC Science", url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", limit: 4, category: "science" },
+  { name: "BBC World", url: "https://feeds.bbci.co.uk/news/world/rss.xml", limit: 5, category: "world" },
+
+  // Sports — deliberately small now
+  { name: "TOI Sports", url: "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", limit: 4, category: "sports" },
+  { name: "ESPN Cricinfo", url: "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", limit: 3, category: "sports" },
 ];
 
 interface RssItem {
@@ -49,6 +73,7 @@ async function fetchFeed(feed: FeedConfig): Promise<RawTrend[]> {
         title: typeof i.title === "string" ? i.title : String(i.title ?? ""),
         url: typeof i.link === "string" ? i.link : undefined,
         context: `${feed.name}${i.pubDate ? ` · ${i.pubDate}` : ""}`,
+        category: feed.category,
       }));
   } catch (err) {
     console.warn(`[rss] ${feed.name} failed:`, (err as Error).message);

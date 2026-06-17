@@ -3,7 +3,9 @@ import { scoutTrends } from "./trends/scout.js";
 import { rankTrends } from "./ranker.js";
 import { writePost } from "./writer.js";
 import { generateImage } from "./image.js";
+import { generateVideo } from "./video.js";
 import { deliverToSlack } from "./slack.js";
+import { recentThemes, appendHistory } from "./lib/history.js";
 import type { DraftPost } from "./lib/types.js";
 
 function weekLabel(): string {
@@ -18,7 +20,10 @@ async function main(): Promise<void> {
     throw new Error("No trends scouted — check Reddit/YouTube credentials.");
   }
 
-  const ranked = await rankTrends(raw, config.postsPerRun);
+  const avoid = await recentThemes(config.historyWeeks);
+  if (avoid.length) console.log(`[run] avoiding ${avoid.length} recent themes`);
+
+  const ranked = await rankTrends(raw, config.postsPerRun, avoid);
   if (ranked.length === 0) {
     throw new Error("Ranker returned 0 picks — check the model output.");
   }
@@ -34,9 +39,17 @@ async function main(): Promise<void> {
           hook: draft.imageHook,
           tagline: draft.imageTagline,
           centerPrompt: draft.imageCenterPrompt,
+          seed: i,
         });
       } catch (err) {
         console.warn(`[run] image build failed for "${trend.title}":`, (err as Error).message);
+      }
+      if (config.generateVideo) {
+        try {
+          draft.videoPath = await generateVideo(draft, i + 1);
+        } catch (err) {
+          console.warn(`[run] video build failed for "${trend.title}":`, (err as Error).message);
+        }
       }
       drafts.push(draft);
     } catch (err) {
@@ -47,6 +60,9 @@ async function main(): Promise<void> {
   if (drafts.length === 0) {
     throw new Error("No drafts generated successfully.");
   }
+
+  // Record this week's picks so next week's ranker avoids repeating them.
+  await appendHistory(weekLabel(), drafts.map((d) => d.trend), config.historyWeeks);
 
   if (config.dryRun) {
     console.log("[run] DRY_RUN=true — skipping Slack");

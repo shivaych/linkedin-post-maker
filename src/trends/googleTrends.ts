@@ -1,34 +1,58 @@
-// @ts-expect-error — google-trends-api ships no types
-import googleTrends from "google-trends-api";
+import { XMLParser } from "fast-xml-parser";
 import type { RawTrend } from "../lib/types.js";
 
-interface DailyTrend {
-  title: { query: string };
-  formattedTraffic: string;
-  articles?: { title: string; url: string }[];
+// The google-trends-api package's dailyTrends endpoint now returns HTML (it
+// broke with "Unexpected token '<'"), so we hit the public Daily Trends RSS
+// feed directly and parse it with fast-xml-parser, same as src/trends/rss.ts.
+// This is live "what India is searching today" signal — a strong novelty source.
+const TRENDS_RSS = "https://trends.google.com/trending/rss?geo=IN";
+
+const parser = new XMLParser({ ignoreAttributes: true, trimValues: true });
+
+interface TrendsRssItem {
+  title?: string;
+  link?: string;
+  "ht:approx_traffic"?: string;
+  "ht:news_item"?:
+    | { "ht:news_item_title"?: string; "ht:news_item_url"?: string }
+    | { "ht:news_item_title"?: string; "ht:news_item_url"?: string }[];
+}
+
+function firstNewsItem(item: TrendsRssItem): { title?: string; url?: string } {
+  const ni = item["ht:news_item"];
+  if (!ni) return {};
+  const first = Array.isArray(ni) ? ni[0] : ni;
+  return { title: first?.["ht:news_item_title"], url: first?.["ht:news_item_url"] };
 }
 
 export async function fetchGoogleTrendsIndia(): Promise<RawTrend[]> {
   try {
-    const raw = await googleTrends.dailyTrends({
-      geo: "IN",
-      trendDate: new Date(),
+    const res = await fetch(TRENDS_RSS, {
+      headers: { "User-Agent": "mylynk-post-agent/0.1 (+trends)" },
+      signal: AbortSignal.timeout(10_000),
     });
-    const parsed = JSON.parse(raw);
-    const days = parsed?.default?.trendingSearchesDays ?? [];
-    const trends: RawTrend[] = [];
-    for (const day of days) {
-      for (const t of day.trendingSearches ?? []) {
-        const dt = t as DailyTrend;
-        trends.push({
-          source: "googleTrends",
-          title: dt.title.query,
-          url: dt.articles?.[0]?.url,
-          context: `India · ${dt.formattedTraffic} searches${dt.articles?.[0]?.title ? ` · ${dt.articles[0].title}` : ""}`,
-        });
-      }
+    if (!res.ok) {
+      console.warn(`[googleTrends] HTTP ${res.status}`);
+      return [];
     }
-    return trends;
+    const xml = await res.text();
+    const parsed = parser.parse(xml);
+    const itemsRaw = parsed?.rss?.channel?.item ?? [];
+    const items: TrendsRssItem[] = Array.isArray(itemsRaw) ? itemsRaw : [itemsRaw];
+
+    return items
+      .filter((i) => i?.title)
+      .map((i): RawTrend => {
+        const news = firstNewsItem(i);
+        const traffic = i["ht:approx_traffic"];
+        return {
+          source: "googleTrends",
+          title: String(i.title),
+          url: news.url ?? (typeof i.link === "string" ? i.link : undefined),
+          context: `India search${traffic ? ` · ${traffic}` : ""}${news.title ? ` · ${news.title}` : ""}`,
+          category: "search",
+        };
+      });
   } catch (err) {
     console.warn("[googleTrends] failed:", (err as Error).message);
     return [];

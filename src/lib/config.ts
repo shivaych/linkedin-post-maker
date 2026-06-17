@@ -33,6 +33,10 @@ export const config = {
   },
   postsPerRun: Number(opt("POSTS_PER_RUN", "10")),
   dryRun: opt("DRY_RUN", "false").toLowerCase() === "true",
+  historyWeeks: Math.max(1, Number(opt("HISTORY_WEEKS", "4"))),
+  // Experimental ffmpeg "motion poster" video per draft. Off by default; needs
+  // ffmpeg on PATH and bot-mode Slack to deliver the mp4.
+  generateVideo: opt("GENERATE_VIDEO", "false").toLowerCase() === "true",
 };
 
 export function hasReddit(): boolean {

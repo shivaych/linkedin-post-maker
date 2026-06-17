@@ -40,7 +40,14 @@ export async function deliverToSlack(ctx: DeliveryContext): Promise<void> {
     }
 
     if (mode === "bot") {
-      await sendViaBot({ draft, idx, total, weekLabel: ctx.weekLabel, imageLocalPath: imageBuffer ? localImage : undefined });
+      await sendViaBot({
+        draft,
+        idx,
+        total,
+        weekLabel: ctx.weekLabel,
+        imageLocalPath: imageBuffer ? localImage : undefined,
+        videoLocalPath: draft.videoPath,
+      });
     } else if (mode === "webhook") {
       await sendViaWebhook({ draft, idx, total, weekLabel: ctx.weekLabel });
     }
@@ -105,38 +112,50 @@ async function postWebhook(text: string, blocks: unknown[]): Promise<string | un
 
 interface BotSendArgs extends SendArgs {
   imageLocalPath?: string;
+  videoLocalPath?: string;
 }
 
-async function sendViaBot({ draft, idx, total, weekLabel, imageLocalPath }: BotSendArgs): Promise<void> {
+async function sendViaBot({ draft, idx, total, weekLabel, imageLocalPath, videoLocalPath }: BotSendArgs): Promise<void> {
   const header = `📌 *Draft ${idx}/${total}* — _${draft.trend.bucket}_ · *${escapeText(draft.trend.title)}*  ·  _week of ${weekLabel}_`;
   const text = `${header}\n\n\`\`\`\n${draft.postText}\n\`\`\``;
 
-  if (!imageLocalPath) {
-    await chatPostBot(text);
-    return;
-  }
-
   const fs = await import("node:fs/promises");
-  const buf = await fs.readFile(imageLocalPath);
+  const attachments: { path: string; filename: string; title: string }[] = [];
+  if (imageLocalPath) attachments.push({ path: imageLocalPath, filename: `draft-${idx}.png`, title: `Draft ${idx}: ${draft.trend.title}` });
+  if (videoLocalPath) attachments.push({ path: videoLocalPath, filename: `draft-${idx}.mp4`, title: `Draft ${idx} (video): ${draft.trend.title}` });
 
-  const step1 = await fetch("https://slack.com/api/files.getUploadURLExternal", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.slack.botToken}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({ filename: `draft-${idx}.png`, length: String(buf.byteLength) }),
-  });
-  const step1Data = (await step1.json()) as { ok: boolean; upload_url?: string; file_id?: string; error?: string };
-  if (!step1Data.ok || !step1Data.upload_url || !step1Data.file_id) {
-    console.warn(`[slack] getUploadURLExternal failed: ${step1Data.error}`);
+  if (attachments.length === 0) {
     await chatPostBot(text);
     return;
   }
 
-  const upload = await fetch(step1Data.upload_url, { method: "POST", body: buf });
-  if (!upload.ok) {
-    console.warn(`[slack] upload PUT failed: ${upload.status}`);
+  // Upload each file via the external-upload handshake, then complete them all
+  // in one message so image + video land together under the post text.
+  const fileIds: { id: string; title: string }[] = [];
+  for (const att of attachments) {
+    const buf = await fs.readFile(att.path);
+    const step1 = await fetch("https://slack.com/api/files.getUploadURLExternal", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.slack.botToken}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ filename: att.filename, length: String(buf.byteLength) }),
+    });
+    const step1Data = (await step1.json()) as { ok: boolean; upload_url?: string; file_id?: string; error?: string };
+    if (!step1Data.ok || !step1Data.upload_url || !step1Data.file_id) {
+      console.warn(`[slack] getUploadURLExternal failed for ${att.filename}: ${step1Data.error}`);
+      continue;
+    }
+    const upload = await fetch(step1Data.upload_url, { method: "POST", body: buf });
+    if (!upload.ok) {
+      console.warn(`[slack] upload PUT failed for ${att.filename}: ${upload.status}`);
+      continue;
+    }
+    fileIds.push({ id: step1Data.file_id, title: att.title });
+  }
+
+  if (fileIds.length === 0) {
     await chatPostBot(text);
     return;
   }
@@ -148,7 +167,7 @@ async function sendViaBot({ draft, idx, total, weekLabel, imageLocalPath }: BotS
       "Content-Type": "application/json; charset=utf-8",
     },
     body: JSON.stringify({
-      files: [{ id: step1Data.file_id, title: `Draft ${idx}: ${draft.trend.title}` }],
+      files: fileIds,
       channel_id: config.slack.channelId,
       initial_comment: text,
     }),

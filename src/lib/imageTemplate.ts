@@ -2,13 +2,44 @@ import sharp from "sharp";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 
-// 1:1 LinkedIn-friendly square. Background and text match Sumanyu's existing
-// post style (cream paper, heavy black serif/sans hook + tagline, real logo
-// at bottom). See assets/logo.webp.
+// 1:1 LinkedIn-friendly square. Multiple branded templates (palette + font
+// pairing + accent treatment) so a batch of 10 posts doesn't look identical.
+// The original house style (cream paper, heavy serif, centered illustration,
+// logo at bottom) is preserved as the first template.
 
 const CANVAS = 1200;
-const BG = "#FBF5E1"; // warm cream — pulled from past mylynk.ai posts
-const TEXT = "#1a1a1a";
+
+// Font stacks include Linux fallbacks so the look survives on the server.
+// On a stock Linux box install `fonts-liberation` + `fonts-dejavu` (or Noto)
+// so Liberation/DejaVu resolve; otherwise librsvg substitutes a default and
+// the typography drifts. Georgia/Arial cover Windows/local dev.
+const SERIF = "Georgia, 'Liberation Serif', 'DejaVu Serif', 'Times New Roman', serif";
+const SANS = "'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif";
+
+export interface Template {
+  name: string;
+  bg: string;
+  text: string;
+  accent: string;
+  hookFont: string;
+  taglineFont: string;
+  accentRule: boolean; // short accent bar under the hook + above the tagline
+}
+
+// Palette + treatment variants. Mix of light-on-dark and dark-on-light, serif
+// and sans hooks. All keep the brand-warm feel.
+export const TEMPLATES: Template[] = [
+  { name: "cream-classic", bg: "#FBF5E1", text: "#1a1a1a", accent: "#C2410C", hookFont: SERIF, taglineFont: SERIF, accentRule: false },
+  { name: "cream-sans", bg: "#F7F2E7", text: "#161616", accent: "#0E7490", hookFont: SANS, taglineFont: SANS, accentRule: true },
+  { name: "navy", bg: "#13233A", text: "#F4ECD8", accent: "#E2A03F", hookFont: SERIF, taglineFont: SANS, accentRule: true },
+  { name: "forest", bg: "#1C2B23", text: "#F1E9D9", accent: "#D08C3F", hookFont: SERIF, taglineFont: SERIF, accentRule: true },
+  { name: "plum", bg: "#2A1B2E", text: "#F3E7DC", accent: "#E08D79", hookFont: SANS, taglineFont: SERIF, accentRule: false },
+  { name: "terracotta", bg: "#F0E2D0", text: "#2A1A12", accent: "#A8421F", hookFont: SERIF, taglineFont: SANS, accentRule: true },
+];
+
+export function pickTemplate(seed: number): Template {
+  return TEMPLATES[Math.abs(seed) % TEMPLATES.length]!;
+}
 
 const LOGO_PATH = path.resolve("assets", "logo.webp");
 const LOGO_TARGET_WIDTH = 320;
@@ -52,9 +83,10 @@ function wrap(text: string, maxChars: number): string[] {
 interface TextSvgOpts {
   hook: string;
   tagline: string;
+  template: Template;
 }
 
-function textSvg({ hook, tagline }: TextSvgOpts): string {
+function textSvg({ hook, tagline, template }: TextSvgOpts): string {
   const hookLines = wrap(hook, 22);
   const taglineLines = wrap(tagline, 26);
 
@@ -79,11 +111,25 @@ function textSvg({ hook, tagline }: TextSvgOpts): string {
     .map((l, i) => `<tspan x="${CANVAS / 2}" y="${taglineY0 + (i + 1) * taglineLineHeight}">${xmlEscape(l)}</tspan>`)
     .join("");
 
+  // Optional accent rules: a short bar just below the hook block and just above
+  // the tagline block.
+  let rules = "";
+  if (template.accentRule) {
+    const hookRuleY = hookY0 + hookBlockHeight + 28;
+    const taglineRuleY = taglineY0 - 22;
+    const barW = 120;
+    const x = (CANVAS - barW) / 2;
+    rules =
+      `<rect x="${x}" y="${hookRuleY}" width="${barW}" height="6" rx="3" fill="${template.accent}"/>` +
+      `<rect x="${x}" y="${taglineRuleY}" width="${barW}" height="6" rx="3" fill="${template.accent}"/>`;
+  }
+
   return `<svg width="${CANVAS}" height="${CANVAS}" xmlns="http://www.w3.org/2000/svg">
   <style>
-    .hook { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; font-size: ${hookFontSize}px; fill: ${TEXT}; }
-    .tagline { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; font-size: ${taglineFontSize}px; fill: ${TEXT}; }
+    .hook { font-family: ${template.hookFont}; font-weight: 700; font-size: ${hookFontSize}px; fill: ${template.text}; }
+    .tagline { font-family: ${template.taglineFont}; font-weight: 700; font-size: ${taglineFontSize}px; fill: ${template.text}; }
   </style>
+  ${rules}
   <text text-anchor="middle" class="hook">${hookTspans}</text>
   <text text-anchor="middle" class="tagline">${taglineTspans}</text>
 </svg>`;
@@ -93,9 +139,11 @@ export interface BuildImageOpts {
   hook: string;
   tagline: string;
   centerImage?: Buffer; // PNG buffer; will be resized to ~620px
+  template?: Template; // defaults to the classic cream template
 }
 
 export async function buildBrandedImage(opts: BuildImageOpts): Promise<Buffer> {
+  const template = opts.template ?? TEMPLATES[0]!;
   const logo = await getLogo();
   const logoMeta = await sharp(logo).metadata();
   const logoLeft = Math.round((CANVAS - (logoMeta.width ?? LOGO_TARGET_WIDTH)) / 2);
@@ -117,7 +165,7 @@ export async function buildBrandedImage(opts: BuildImageOpts): Promise<Buffer> {
     });
   }
 
-  composites.push({ input: Buffer.from(textSvg({ hook: opts.hook, tagline: opts.tagline })), top: 0, left: 0 });
+  composites.push({ input: Buffer.from(textSvg({ hook: opts.hook, tagline: opts.tagline, template })), top: 0, left: 0 });
   composites.push({ input: logo, top: logoTop, left: logoLeft });
 
   return sharp({
@@ -125,7 +173,7 @@ export async function buildBrandedImage(opts: BuildImageOpts): Promise<Buffer> {
       width: CANVAS,
       height: CANVAS,
       channels: 4,
-      background: BG,
+      background: template.bg,
     },
   })
     .composite(composites)

@@ -3,24 +3,41 @@ import { config } from "./lib/config.js";
 import { styleGuide } from "./voice/styleGuide.js";
 import { pastPosts } from "./voice/pastPosts.js";
 import { applyEmphasisToUnicode, stripDashes } from "./lib/unicode.js";
-import type { RankedTrend, DraftPost } from "./lib/types.js";
+import type { Archetype, RankedTrend, DraftPost } from "./lib/types.js";
 
 const FEW_SHOT_COUNT = 4;
 
+// Few-shots exist to teach VOICE, length, and formatting, not topic. The old
+// version matched examples to the trend's topic (cricket trend -> cricket
+// examples), which made every cricket/AI post parrot the same framing. Instead
+// we spread examples evenly across the corpus and rotate the window per trend,
+// so each post sees a varied set and stops borrowing one topic's template.
 function pickFewShot(trend: RankedTrend): string[] {
-  const sorted = [...pastPosts].sort((a, b) => relevance(b, trend) - relevance(a, trend));
-  return sorted.slice(0, FEW_SHOT_COUNT);
+  const n = pastPosts.length;
+  if (n <= FEW_SHOT_COUNT) return [...pastPosts];
+  const start = hashString(trend.title) % n;
+  const step = Math.max(1, Math.floor(n / FEW_SHOT_COUNT));
+  const picked: string[] = [];
+  for (let i = 0; i < FEW_SHOT_COUNT; i++) {
+    picked.push(pastPosts[(start + i * step) % n]!);
+  }
+  return picked;
 }
 
-function relevance(post: string, trend: RankedTrend): number {
-  const lower = post.toLowerCase();
-  let s = 0;
-  if (trend.bucket === "sports" && (lower.includes("kohli") || lower.includes("csk") || lower.includes("ipl"))) s += 3;
-  if (trend.bucket === "pop-culture" && (lower.includes("samay") || lower.includes("sambar") || lower.includes("dating"))) s += 3;
-  if (trend.bucket === "tech" && (lower.includes("ai") || lower.includes("token") || lower.includes("claude"))) s += 3;
-  if (trend.bucket === "meme" && lower.includes("samay")) s += 3;
-  return s;
+function hashString(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
 }
+
+const ARCHETYPE_GUIDE: Record<Archetype, string> = {
+  contrarian: "Open by challenging a belief the audience holds. State the common view, then flip it.",
+  story: "Open mid-scene with a short narrative or anecdote. Let the story carry the point before you name it.",
+  "data-led": "Open with a single striking number or stat, then unpack what it really means.",
+  "myth-bust": "Name a widely repeated myth in the first line, then dismantle it with a sharper truth.",
+  question: "Open with a provocative question the reader will answer in their head, then explore it.",
+  analogy: "Build one extended metaphor from the trend and carry it through to the hiring insight.",
+};
 
 const WRITER_SYSTEM = `${styleGuide}
 
@@ -45,6 +62,9 @@ export async function writePost(trend: RankedTrend): Promise<DraftPost> {
   const examples = pickFewShot(trend);
   const examplesBlock = examples.map((p, i) => `--- EXAMPLE ${i + 1} ---\n${p}`).join("\n\n");
 
+  const archetype = trend.archetype ?? "analogy";
+  const archetypeNote = ARCHETYPE_GUIDE[archetype] ?? ARCHETYPE_GUIDE.analogy;
+
   const userMsg = `# Trend
 Title: ${trend.title}
 Bucket: ${trend.bucket}
@@ -52,11 +72,15 @@ Angle: ${trend.angle}
 Bridge to hiring: ${trend.bridgeToHiring}
 ${trend.url ? `Source: ${trend.url}` : ""}
 
-# Reference posts from Sumanyu (match this voice, length, and formatting exactly)
+# Required opening structure for THIS post: ${archetype}
+${archetypeNote}
+Do not default to the cricket/sambar/dating analogies unless the trend itself is about that. Match the structure above.
+
+# Reference posts from Sumanyu (match this VOICE, length, and formatting, NOT the topic)
 ${examplesBlock}
 
 # Now write
-Write the LinkedIn post for the trend above. Follow the style guide. Return the JSON.`;
+Write the LinkedIn post for the trend above using the required opening structure. Follow the style guide. Return the JSON.`;
 
   const res = await openai.chat.completions.create({
     model: config.openai.textModel,

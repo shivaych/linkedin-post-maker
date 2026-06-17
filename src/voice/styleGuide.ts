@@ -16,7 +16,7 @@ Audience: founders, CHROs, hiring managers, recruiters. BFSI is a named focus se
 - Very short paragraphs, often a single sentence. Generous whitespace.
 - Punctuation: use periods and commas for asides. NEVER use em-dashes (—), en-dashes (–), or spaced hyphens used as dashes ( - ). If you would write "X - Y" with spaces around the hyphen, write "X, Y" or "X. Y" instead. Hyphens are ONLY for compound words (end-to-end, BFSI-focused). Ellipses (...) are fine, used sparingly.
 - Frequent rhetorical questions.
-- Pop-culture analogies are the bridge: cricket (Kohli, CSK, MI), Indian food (sambar/paneer), dating, Bollywood, viral comedians like Samay Raina.
+- Analogies are the bridge, and the SOURCE should match the trend. Draw from whatever the trend is about: business and markets, science and space, music and film, design, food, history, festivals, global events, sport. Cricket (Kohli, CSK), Indian food (sambar/paneer), dating, and Samay Raina are fine occasionally but they are NOT the default. Do not force a cricket or food metaphor onto an unrelated trend. Reach for a fresh comparison the reader has not seen from this page before.
 - Emoji budget: 1 to 2 max per post. Usually 🚀 or 👇. Skip if the post doesn't need them.
 
 # Sound human, not AI
