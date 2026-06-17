@@ -1,9 +1,9 @@
 name: Deploy
 
-# Push to main -> SSH to the server, update code, refresh the weekly crontab.
-# Scheduling lives in the server's system crontab (run-once job; see
-# deploy/run-weekly.sh). PM2 was dropped: its cron_restart never relaunched a
-# one-shot process that had already exited.
+# Push to main -> SSH to the server and sync code. Scheduling lives in GitHub
+# Actions (weekly.yml), so this job no longer manages cron. Self-bootstraps the
+# git checkout on first run. PM2 was dropped (its cron_restart never relaunched
+# a one-shot process that had already exited).
 on:
   push:
     branches: [main]
@@ -26,6 +26,17 @@ jobs:
           script: |
             set -euo pipefail
             APP_DIR="$HOME/apps/linkedin-post-maker"
+            REPO="https://github.com/shivaych/linkedin-post-maker.git"
+
+            # Bootstrap on first run: the dir may exist (even non-empty) without
+            # being a git checkout, so init in place rather than clone. An
+            # untracked .env is preserved by reset --hard (only clean removes it).
+            if [ ! -d "$APP_DIR/.git" ]; then
+              mkdir -p "$APP_DIR"
+              cd "$APP_DIR"
+              git init -q
+              git remote add origin "$REPO" 2>/dev/null || git remote set-url origin "$REPO"
+            fi
             cd "$APP_DIR"
             git fetch origin main
             git reset --hard origin/main
@@ -35,10 +46,8 @@ jobs:
             # Retire the old PM2-scheduled process if it's still around.
             command -v pm2 >/dev/null 2>&1 && pm2 delete linkedin-post-maker 2>/dev/null || true
 
-            # Install/refresh the weekly cron entry idempotently. Sundays
-            # 12:30 UTC (18:00 IST), matching the original schedule.
-            CRON_LINE="30 12 * * 0 $APP_DIR/deploy/run-weekly.sh >> $APP_DIR/run.log 2>&1"
-            ( crontab -l 2>/dev/null | grep -v 'linkedin-post-maker/deploy/run-weekly.sh' ; \
-              echo "# linkedin-post-maker weekly draft generation"; \
-              echo "$CRON_LINE" ) | crontab -
-            echo "Installed crontab:"; crontab -l | grep -A1 'linkedin-post-maker'
+            # NOTE: scheduling now lives in GitHub Actions (.github/workflows/
+            # weekly.yml). This job only keeps the server code in sync. To run on
+            # the server instead, install deploy/run-weekly.sh in crontab here and
+            # disable the schedule trigger in weekly.yml (don't enable both).
+            echo "Server code synced to $(git rev-parse --short HEAD)."
