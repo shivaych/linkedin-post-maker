@@ -1,9 +1,14 @@
 name: Deploy
 
-# TEMPORARY: read-only server diagnostic. Used to learn the server's actual
-# state (OS, node, ffmpeg, sudo, existing app dir / .env) before wiring the real
-# scp-based migration. Replaced once we know what the box has.
+# Push to main -> ship code to the self-hosted server and (re)install the
+# weekly crontab. We COPY a tarball from the Actions runner instead of pulling
+# on the server, because the server has no GitHub credentials for the private
+# repo (server-side git fetch always failed). Scheduling lives in the server's
+# crontab now; the GitHub Actions schedule in weekly.yml is disabled to avoid
+# double runs.
 on:
+  push:
+    branches: [main]
   workflow_dispatch: {}
 
 concurrency:
@@ -14,26 +19,70 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Probe server (read-only)
-        uses: appleboy/ssh-action@v1.2.0
+      - uses: actions/checkout@v4
+
+      - name: Build clean source tarball
+        run: git archive --format=tar.gz -o app.tgz HEAD
+
+      - name: Copy tarball to server
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
+          source: app.tgz
+          target: /tmp/linkedin-post-maker
+
+      - name: Install on server
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: SLACK_BOT_TOKEN,SLACK_CHANNEL_ID
           script: |
-            set +e
-            echo "== identity =="; whoami; hostname; echo "HOME=$HOME"
-            echo "== os =="; uname -a; (cat /etc/os-release 2>/dev/null | grep -E '^(PRETTY_NAME|ID|VERSION_ID)=') || true
-            echo "== node =="; command -v node && node --version; command -v npm && npm --version
-            echo "== ffmpeg =="; command -v ffmpeg && (ffmpeg -version 2>/dev/null | head -1) || echo "ffmpeg: MISSING"
-            echo "== fonts =="; (fc-list 2>/dev/null | grep -iE 'liberation|dejavu|georgia' | head -3) || echo "fontconfig/fonts: none of liberation/dejavu found"
-            echo "== sudo =="; (sudo -n true 2>/dev/null && echo "passwordless sudo: YES") || echo "passwordless sudo: NO"
-            echo "== package mgr =="; for p in apt-get dnf yum apk pacman; do command -v $p && break; done || echo "no known pkg manager"
-            echo "== app dir =="; APP_DIR="$HOME/apps/linkedin-post-maker"; ls -la "$APP_DIR" 2>/dev/null || echo "app dir missing: $APP_DIR"
-            echo "== .env present =="; [ -f "$APP_DIR/.env" ] && echo "yes (keys only):" && (sed -E 's/=.*/=<set>/' "$APP_DIR/.env" 2>/dev/null) || echo "no .env"
-            echo "== git remote =="; (cd "$APP_DIR" 2>/dev/null && git remote -v) || echo "not a git repo"
-            echo "== crontab =="; (crontab -l 2>/dev/null) || echo "no crontab"
-            echo "== pm2 =="; command -v pm2 && (pm2 list 2>/dev/null) || echo "no pm2"
-            echo "== disk =="; df -h "$HOME" | tail -1
-            echo "== probe complete =="
-            exit 0
+            set -euo pipefail
+            APP_DIR="$HOME/apps/linkedin-post-maker"
+            mkdir -p "$APP_DIR"
+
+            # Unpack tracked source over the app dir. The tarball has no .env
+            # (gitignored), so the server's .env is preserved. Drop the stale
+            # .git left by an earlier failed bootstrap; we no longer use it.
+            tar xzf /tmp/linkedin-post-maker/app.tgz -C "$APP_DIR"
+            rm -rf "$APP_DIR/.git"
+            cd "$APP_DIR"
+            chmod +x deploy/run-weekly.sh
+
+            npm ci --include=dev
+
+            # Refresh the two Slack keys from CI secrets (the server's .env
+            # predates the bot token). Upsert: replace the line if present, else
+            # append. All other .env lines are left untouched.
+            touch .env
+            set_env() {
+              local key="$1" val="$2"
+              grep -v "^${key}=" .env > .env.tmp 2>/dev/null || true
+              echo "${key}=${val}" >> .env.tmp
+              mv .env.tmp .env
+            }
+            set_env SLACK_BOT_TOKEN "$SLACK_BOT_TOKEN"
+            set_env SLACK_CHANNEL_ID "$SLACK_CHANNEL_ID"
+            set_env DRY_RUN "false"
+            chmod 600 .env
+
+            # Retire any old PM2-scheduled process.
+            command -v pm2 >/dev/null 2>&1 && pm2 delete linkedin-post-maker 2>/dev/null || true
+
+            # Install/refresh the weekly cron entry idempotently. Sundays
+            # 12:30 UTC (18:00 IST). node is at /usr/bin so run-weekly.sh resolves it.
+            CRON_LINE="30 12 * * 0 $APP_DIR/deploy/run-weekly.sh >> $APP_DIR/run.log 2>&1"
+            ( crontab -l 2>/dev/null | grep -v 'linkedin-post-maker/deploy/run-weekly.sh' ; \
+              echo "# linkedin-post-maker weekly draft generation"; \
+              echo "$CRON_LINE" ) | crontab -
+
+            rm -f /tmp/linkedin-post-maker/app.tgz
+            echo "Deployed $(git --version >/dev/null 2>&1; echo) to $APP_DIR"
+            echo "Crontab:"; crontab -l | grep -A1 'linkedin-post-maker'

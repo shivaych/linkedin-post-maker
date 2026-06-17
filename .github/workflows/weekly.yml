@@ -1,12 +1,10 @@
 name: Weekly LinkedIn Draft Generation
 
 on:
-  # Primary scheduler. Runs Sundays 12:30 UTC (18:00 IST). GitHub cron can lag
-  # a few minutes under load; that's fine for a weekly draft job. The server
-  # crontab (deploy/run-weekly.sh) is kept in the repo but NOT enabled, to
-  # avoid double runs — flip exactly one of the two on.
-  schedule:
-    - cron: "30 12 * * 0"
+  # Scheduling now lives in the SERVER crontab (deploy/run-weekly.sh, installed
+  # by deploy.yml). The GitHub Actions schedule is disabled to avoid double
+  # runs. This workflow stays as a manual/backup runner — re-add the `schedule`
+  # trigger only if you also remove the server crontab.
   workflow_dispatch: {}
 
 jobs:
