@@ -1,14 +1,9 @@
 name: Deploy
 
-# Push to main -> SSH to the server and sync code. Scheduling lives in GitHub
-# Actions (weekly.yml), so this job no longer manages cron. Self-bootstraps the
-# git checkout on first run. PM2 was dropped (its cron_restart never relaunched
-# a one-shot process that had already exited).
+# TEMPORARY: read-only server diagnostic. Used to learn the server's actual
+# state (OS, node, ffmpeg, sudo, existing app dir / .env) before wiring the real
+# scp-based migration. Replaced once we know what the box has.
 on:
-  # Manual only. Disabled on push because the server can't auth to the private
-  # repo over HTTPS ("could not read Username for github.com"). To revive: give
-  # the server a deploy key + SSH remote (git@github.com:...) or a PAT-backed
-  # credential helper, then restore the `push` trigger.
   workflow_dispatch: {}
 
 concurrency:
@@ -19,37 +14,26 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy over SSH
+      - name: Probe server (read-only)
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           script: |
-            set -euo pipefail
-            APP_DIR="$HOME/apps/linkedin-post-maker"
-            REPO="https://github.com/shivaych/linkedin-post-maker.git"
-
-            # Bootstrap on first run: the dir may exist (even non-empty) without
-            # being a git checkout, so init in place rather than clone. An
-            # untracked .env is preserved by reset --hard (only clean removes it).
-            if [ ! -d "$APP_DIR/.git" ]; then
-              mkdir -p "$APP_DIR"
-              cd "$APP_DIR"
-              git init -q
-              git remote add origin "$REPO" 2>/dev/null || git remote set-url origin "$REPO"
-            fi
-            cd "$APP_DIR"
-            git fetch origin main
-            git reset --hard origin/main
-            npm ci --include=dev
-            chmod +x deploy/run-weekly.sh
-
-            # Retire the old PM2-scheduled process if it's still around.
-            command -v pm2 >/dev/null 2>&1 && pm2 delete linkedin-post-maker 2>/dev/null || true
-
-            # NOTE: scheduling now lives in GitHub Actions (.github/workflows/
-            # weekly.yml). This job only keeps the server code in sync. To run on
-            # the server instead, install deploy/run-weekly.sh in crontab here and
-            # disable the schedule trigger in weekly.yml (don't enable both).
-            echo "Server code synced to $(git rev-parse --short HEAD)."
+            set +e
+            echo "== identity =="; whoami; hostname; echo "HOME=$HOME"
+            echo "== os =="; uname -a; (cat /etc/os-release 2>/dev/null | grep -E '^(PRETTY_NAME|ID|VERSION_ID)=') || true
+            echo "== node =="; command -v node && node --version; command -v npm && npm --version
+            echo "== ffmpeg =="; command -v ffmpeg && (ffmpeg -version 2>/dev/null | head -1) || echo "ffmpeg: MISSING"
+            echo "== fonts =="; (fc-list 2>/dev/null | grep -iE 'liberation|dejavu|georgia' | head -3) || echo "fontconfig/fonts: none of liberation/dejavu found"
+            echo "== sudo =="; (sudo -n true 2>/dev/null && echo "passwordless sudo: YES") || echo "passwordless sudo: NO"
+            echo "== package mgr =="; for p in apt-get dnf yum apk pacman; do command -v $p && break; done || echo "no known pkg manager"
+            echo "== app dir =="; APP_DIR="$HOME/apps/linkedin-post-maker"; ls -la "$APP_DIR" 2>/dev/null || echo "app dir missing: $APP_DIR"
+            echo "== .env present =="; [ -f "$APP_DIR/.env" ] && echo "yes (keys only):" && (sed -E 's/=.*/=<set>/' "$APP_DIR/.env" 2>/dev/null) || echo "no .env"
+            echo "== git remote =="; (cd "$APP_DIR" 2>/dev/null && git remote -v) || echo "not a git repo"
+            echo "== crontab =="; (crontab -l 2>/dev/null) || echo "no crontab"
+            echo "== pm2 =="; command -v pm2 && (pm2 list 2>/dev/null) || echo "no pm2"
+            echo "== disk =="; df -h "$HOME" | tail -1
+            echo "== probe complete =="
+            exit 0
