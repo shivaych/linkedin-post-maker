@@ -1,0 +1,28 @@
+name: Server Run (manual)
+
+# Manually trigger the generator ON THE SERVER (same path the weekly crontab
+# uses), with an overridable post count. Handy for smoke tests and one-off runs.
+on:
+  workflow_dispatch:
+    inputs:
+      posts:
+        description: "POSTS_PER_RUN for this run"
+        required: false
+        default: "1"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run weekly script on server
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            cd "$HOME/apps/linkedin-post-maker"
+            export POSTS_PER_RUN='${{ inputs.posts }}'
+            ./deploy/run-weekly.sh
