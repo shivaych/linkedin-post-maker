@@ -77,12 +77,18 @@ jobs:
             command -v pm2 >/dev/null 2>&1 && pm2 delete linkedin-post-maker 2>/dev/null || true
 
             # Install/refresh the weekly cron entry idempotently. Sundays
-            # 12:30 UTC (18:00 IST). node is at /usr/bin so run-weekly.sh resolves it.
+            # 12:30 UTC (18:00 IST). node is at /usr/bin so run-weekly.sh resolves
+            # it. Build the new crontab in a temp file so a missing crontab or a
+            # no-match grep can never abort (set -e) or wipe existing entries
+            # (this is a shared box with other projects' cron — though they use
+            # PM2, not system crontab).
             CRON_LINE="30 12 * * 0 $APP_DIR/deploy/run-weekly.sh >> $APP_DIR/run.log 2>&1"
-            ( crontab -l 2>/dev/null | grep -v 'linkedin-post-maker/deploy/run-weekly.sh' ; \
-              echo "# linkedin-post-maker weekly draft generation"; \
-              echo "$CRON_LINE" ) | crontab -
+            TMP_CRON="$(mktemp)"
+            crontab -l 2>/dev/null | grep -v 'linkedin-post-maker/deploy/run-weekly.sh' > "$TMP_CRON" || true
+            echo "# linkedin-post-maker weekly draft generation" >> "$TMP_CRON"
+            echo "$CRON_LINE" >> "$TMP_CRON"
+            crontab "$TMP_CRON"
+            rm -f "$TMP_CRON" /tmp/linkedin-post-maker/app.tgz
 
-            rm -f /tmp/linkedin-post-maker/app.tgz
-            echo "Deployed $(git --version >/dev/null 2>&1; echo) to $APP_DIR"
+            echo "Deployed to $APP_DIR"
             echo "Crontab:"; crontab -l | grep -A1 'linkedin-post-maker'
