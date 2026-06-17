@@ -1,8 +1,8 @@
 name: Weekly LinkedIn Draft Generation
 
 on:
-  # Scheduling moved to PM2 (cron_restart "30 12 * * 0") on the self-hosted
-  # server. Schedule trigger removed to avoid double runs; manual trigger kept.
+  # Scheduling lives in the server's system crontab (30 12 * * 0 ->
+  # deploy/run-weekly.sh). This workflow is the manual/backup runner only.
   workflow_dispatch: {}
 
 jobs:
