@@ -5,8 +5,10 @@ name: Deploy
 # git checkout on first run. PM2 was dropped (its cron_restart never relaunched
 # a one-shot process that had already exited).
 on:
-  push:
-    branches: [main]
+  # Manual only. Disabled on push because the server can't auth to the private
+  # repo over HTTPS ("could not read Username for github.com"). To revive: give
+  # the server a deploy key + SSH remote (git@github.com:...) or a PAT-backed
+  # credential helper, then restore the `push` trigger.
   workflow_dispatch: {}
 
 concurrency:
