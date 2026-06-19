@@ -8,32 +8,33 @@ interface FeedConfig {
   category: TrendCategory;
 }
 
-// Broad source mix so the ranker has a genuinely diverse menu. Cricket/sports
-// is deliberately a small slice now (it used to dominate the pool). Per-feed
-// failures are non-fatal (fetchFeed returns []), so an occasionally flaky feed
-// just drops out for that run.
+// Source mix is deliberately India-first and virality-leaning. The menu should
+// be full of stories a typical Indian professional would already recognize or
+// have an opinion on. We dropped the global science/world feeds (ScienceDaily,
+// BBC Science/World) on 2026-06-19: they fed the ranker abstract lab findings
+// like "superconductivity breakthrough" that no Indian B2B audience cares about
+// or shares. Variety now comes from Indian business/startup/entertainment/sport
+// breadth, not from obscure global novelty. Per-feed failures are non-fatal
+// (fetchFeed returns []), so a flaky feed just drops out for that run.
 const FEEDS: FeedConfig[] = [
-  // General India news
+  // General India news — what the country is actually talking about
   { name: "TOI Top", url: "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", limit: 8, category: "top-news" },
   { name: "Indian Express", url: "https://indianexpress.com/feed/", limit: 6, category: "top-news" },
   { name: "The Hindu National", url: "https://www.thehindu.com/news/national/feeder/default.rss", limit: 5, category: "top-news" },
+  { name: "NDTV Trending", url: "https://feeds.feedburner.com/ndtvnews-trending-news", limit: 5, category: "top-news" },
 
-  // Business / startup / economy
+  // Business / startup / economy — core LinkedIn-audience fuel
   { name: "ET Startups", url: "https://economictimes.indiatimes.com/small-biz/startups/rssfeeds/11993050.cms", limit: 6, category: "startup" },
   { name: "YourStory", url: "https://yourstory.com/feed", limit: 6, category: "startup" },
   { name: "Inc42", url: "https://inc42.com/feed/", limit: 5, category: "startup" },
   { name: "Moneycontrol Business", url: "https://www.moneycontrol.com/rss/business.xml", limit: 5, category: "business" },
   { name: "ET Markets", url: "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", limit: 4, category: "business" },
 
-  // Entertainment / culture beyond cricket
-  { name: "TOI Entertainment", url: "https://timesofindia.indiatimes.com/rssfeeds/1081479906.cms", limit: 5, category: "entertainment" },
+  // Entertainment / pop-culture — the viral, talked-about stuff (beyond cricket)
+  { name: "TOI Entertainment", url: "https://timesofindia.indiatimes.com/rssfeeds/1081479906.cms", limit: 6, category: "entertainment" },
   { name: "Film Companion", url: "https://www.filmcompanion.in/feed", limit: 4, category: "entertainment" },
   { name: "Bollywood Hungama", url: "https://www.bollywoodhungama.com/rss/news.xml", limit: 4, category: "entertainment" },
-
-  // Science / world / "did you know"
-  { name: "ScienceDaily Top", url: "https://www.sciencedaily.com/rss/top.xml", limit: 5, category: "science" },
-  { name: "BBC Science", url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", limit: 4, category: "science" },
-  { name: "BBC World", url: "https://feeds.bbci.co.uk/news/world/rss.xml", limit: 5, category: "world" },
+  { name: "TOI Viral / Trending", url: "https://timesofindia.indiatimes.com/rssfeeds/2886704.cms", limit: 5, category: "culture" },
 
   // Sports — deliberately small now
   { name: "TOI Sports", url: "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", limit: 4, category: "sports" },
