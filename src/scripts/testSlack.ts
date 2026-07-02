@@ -13,6 +13,7 @@ const dummy: DraftPost = {
     bucket: "other",
   },
   postText: "If you can see this in Slack, delivery is wired correctly. ✅",
+  postTextFounder: "",
   imageHook: "Test",
   imageTagline: "Probe",
   imageCenterPrompt: "n/a",

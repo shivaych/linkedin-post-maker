@@ -65,7 +65,12 @@ export interface RankedTrend {
 
 export interface DraftPost {
   trend: RankedTrend;
+  // Trend-bridged version (primary). Kept as `postText` so existing callers
+  // (history, local dump, slack header) keep working unchanged.
   postText: string;
+  // First-person build-in-public version. Delivered alongside so the human
+  // picks the stronger of the two.
+  postTextFounder: string;
   imageHook: string;
   imageTagline: string;
   imageCenterPrompt: string;

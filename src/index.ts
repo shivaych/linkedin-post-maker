@@ -71,7 +71,8 @@ async function main(): Promise<void> {
     await mkdir("out", { recursive: true });
     for (let i = 0; i < drafts.length; i++) {
       const d = drafts[i]!;
-      await writeFile(path.join("out", `draft-${i + 1}.txt`), d.postText, "utf8");
+      const combined = `=== Version A · trend ===\n\n${d.postText}\n\n\n=== Version B · founder ===\n\n${d.postTextFounder}\n`;
+      await writeFile(path.join("out", `draft-${i + 1}.txt`), combined, "utf8");
       if (d.imageDataUrl?.startsWith("data:image")) {
         const b64 = d.imageDataUrl.split(",")[1] ?? "";
         await writeFile(path.join("out", `draft-${i + 1}.png`), Buffer.from(b64, "base64"));

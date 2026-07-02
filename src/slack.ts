@@ -26,7 +26,10 @@ export async function deliverToSlack(ctx: DeliveryContext): Promise<void> {
 
     const localText = path.join(OUT_DIR, `draft-${idx}.txt`);
     const localImage = path.join(OUT_DIR, `draft-${idx}.png`);
-    await writeFile(localText, draft.postText, "utf8");
+    const combinedText = draft.postTextFounder
+      ? `=== Version A · trend ===\n\n${draft.postText}\n\n\n=== Version B · founder ===\n\n${draft.postTextFounder}\n`
+      : draft.postText;
+    await writeFile(localText, combinedText, "utf8");
 
     let imageBuffer: Buffer | undefined;
     if (draft.imageDataUrl?.startsWith("data:image")) {
@@ -69,8 +72,15 @@ async function sendViaWebhook({ draft, idx, total, weekLabel }: SendArgs): Promi
   const header = `📌 *Draft ${idx}/${total}* — _${draft.trend.bucket}_ · *${escapeText(draft.trend.title)}*  ·  _week of ${weekLabel}_`;
   const textBlocks: unknown[] = [
     { type: "section", text: { type: "mrkdwn", text: header } },
-    { type: "section", text: { type: "mrkdwn", text: "```\n" + draft.postText + "\n```" } },
   ];
+  if (draft.postTextFounder) {
+    textBlocks.push(
+      { type: "section", text: { type: "mrkdwn", text: "*Version A · trend*\n```\n" + draft.postText + "\n```" } },
+      { type: "section", text: { type: "mrkdwn", text: "*Version B · founder*\n```\n" + draft.postTextFounder + "\n```" } },
+    );
+  } else {
+    textBlocks.push({ type: "section", text: { type: "mrkdwn", text: "```\n" + draft.postText + "\n```" } });
+  }
 
   // Try with the image block first; if Slack rejects it (e.g. invalid_blocks
   // because it can't validate the image host), fall back to text-only so the
@@ -117,7 +127,9 @@ interface BotSendArgs extends SendArgs {
 
 async function sendViaBot({ draft, idx, total, weekLabel, imageLocalPath, videoLocalPath }: BotSendArgs): Promise<void> {
   const header = `📌 *Draft ${idx}/${total}* — _${draft.trend.bucket}_ · *${escapeText(draft.trend.title)}*  ·  _week of ${weekLabel}_`;
-  const text = `${header}\n\n\`\`\`\n${draft.postText}\n\`\`\``;
+  const text = draft.postTextFounder
+    ? `${header}\n\n*Version A · trend*\n\`\`\`\n${draft.postText}\n\`\`\`\n\n*Version B · founder*\n\`\`\`\n${draft.postTextFounder}\n\`\`\``
+    : `${header}\n\n\`\`\`\n${draft.postText}\n\`\`\``;
 
   const fs = await import("node:fs/promises");
   const attachments: { path: string; filename: string; title: string }[] = [];

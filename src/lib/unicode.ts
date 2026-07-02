@@ -54,9 +54,21 @@ export function stripDashes(input: string): string {
 // Converts a LinkedIn-bound post written with markdown emphasis into
 // LinkedIn-rendering unicode. **bold** -> 𝗯𝗼𝗹𝗱, *italic* -> 𝘪𝘵𝘢𝘭𝘪𝘤.
 // Handles inner whitespace and punctuation; non-ASCII chars pass through.
+// NOTE: the founder-voice rework outputs plain text, so the pipeline uses
+// toPlainPost() instead. Kept for any caller that still wants unicode emphasis.
 export function applyEmphasisToUnicode(input: string): string {
   const cleaned = stripDashes(input);
   let out = cleaned.replace(/\*\*([^*\n][^*\n]*?)\*\*/g, (_, inner) => toSansBold(inner));
   out = out.replace(/(^|[^*])\*([^*\n][^*\n]*?)\*(?!\*)/g, (_m, pre, inner) => pre + toSansItalic(inner));
   return out;
+}
+
+// The current house style is plain text: no unicode bold, no markdown emphasis.
+// Strip any stray ** or * the model emits (keeping the inner text) and then run
+// the dash cleanup. Belt-and-suspenders on top of the style-guide instruction.
+export function toPlainPost(input: string): string {
+  const unbolded = input
+    .replace(/\*\*([^*\n][^*\n]*?)\*\*/g, "$1")
+    .replace(/(^|[^*])\*([^*\n][^*\n]*?)\*(?!\*)/g, "$1$2");
+  return stripDashes(unbolded);
 }
