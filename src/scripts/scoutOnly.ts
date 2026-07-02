@@ -3,7 +3,7 @@
 
 import { scoutTrends } from "../trends/scout.js";
 import { rankTrends } from "../ranker.js";
-import { config } from "../lib/config.js";
+import { trendsNeeded } from "../lib/config.js";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -13,7 +13,7 @@ async function main(): Promise<void> {
   await writeFile(path.join("out", "raw-trends.json"), JSON.stringify(raw, null, 2));
   console.log(`[scout-only] ${raw.length} raw trends -> out/raw-trends.json`);
 
-  const ranked = await rankTrends(raw, config.postsPerRun);
+  const ranked = await rankTrends(raw, trendsNeeded);
   await writeFile(path.join("out", "ranked-trends.json"), JSON.stringify(ranked, null, 2));
   console.log(`[scout-only] ${ranked.length} ranked picks -> out/ranked-trends.json`);
 }

@@ -2,8 +2,9 @@ import { openai } from "./lib/openai.js";
 import { config } from "./lib/config.js";
 import { styleGuide } from "./voice/styleGuide.js";
 import { founderRefs } from "./voice/founderRefs.js";
+import { dottrRef, dottrStyleGuide, type ShowcaseAngle } from "./voice/dottrRefs.js";
 import { toPlainPost, stripDashes } from "./lib/unicode.js";
-import type { Archetype, RankedTrend, DraftPost } from "./lib/types.js";
+import type { Archetype, RankedTrend, DraftPost, PostType } from "./lib/types.js";
 
 // Reference posts teach VOICE and formatting, not topic. We feed all of them
 // (there are only a handful) so the model anchors hard on the plain, candid,
@@ -24,9 +25,73 @@ const ARCHETYPE_GUIDE: Record<Archetype, string> = {
   analogy: "Open on the trend itself, concretely, then make the point. Keep any comparison to a single light touch, never an extended metaphor.",
 };
 
-export async function writePost(trend: RankedTrend): Promise<DraftPost> {
+// Schema shared by every post style: one finished post + the three image fields.
+const POST_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["postText", "imageHook", "imageTagline", "imageCenterPrompt"],
+  properties: {
+    postText: { type: "string" },
+    imageHook: { type: "string" },
+    imageTagline: { type: "string" },
+    imageCenterPrompt: { type: "string" },
+  },
+} as const;
+
+interface RawPost {
+  postText?: string;
+  imageHook?: string;
+  imageTagline?: string;
+  imageCenterPrompt?: string;
+}
+
+async function runWriter(systemPrompt: string, userMsg: string): Promise<Required<RawPost>> {
+  const res = await openai.chat.completions.create({
+    model: config.openai.textModel,
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "linkedin_post", strict: true, schema: POST_SCHEMA },
+    },
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userMsg },
+    ],
+  });
+
+  const content = res.choices[0]?.message?.content ?? "{}";
+  const parsed = JSON.parse(content) as RawPost;
+  if (!parsed.postText || !parsed.imageHook || !parsed.imageTagline || !parsed.imageCenterPrompt) {
+    throw new Error(`writer: malformed output: ${content.slice(0, 200)}`);
+  }
+  return parsed as Required<RawPost>;
+}
+
+function finish(trend: RankedTrend, postType: PostType, parsed: Required<RawPost>): DraftPost {
+  return {
+    trend,
+    postType,
+    postText: toPlainPost(parsed.postText),
+    postTextFounder: "", // mix pipeline is one post per draft
+    imageHook: stripDashes(parsed.imageHook),
+    imageTagline: stripDashes(parsed.imageTagline),
+    imageCenterPrompt: parsed.imageCenterPrompt,
+  };
+}
+
+// Trend- or founder-mode post (founder plain voice). One finished post.
+export async function writeTrendPost(trend: RankedTrend, postType: "trend" | "founder"): Promise<DraftPost> {
   const archetype = trend.archetype ?? "data-led";
   const archetypeNote = ARCHETYPE_GUIDE[archetype] ?? ARCHETYPE_GUIDE["data-led"];
+
+  const modeBlock =
+    postType === "trend"
+      ? `# Mode: trend
+Write the trend-mode post.
+# Opening: ${archetype}
+${archetypeNote}
+Do not fall back on cricket / sambar-paneer / Samay / dating tropes unless the trend itself is literally about that.`
+      : `# Mode: founder
+Write the founder-mode post. First person, build in public. Use the trend below only as a light seed if it helps, or set it aside. Open on a real decision, number, or honest observation from building mylynk.ai or from hiring.`;
 
   const userMsg = `# Trend
 Title: ${trend.title}
@@ -35,68 +100,42 @@ Angle: ${trend.angle}
 Bridge to hiring: ${trend.bridgeToHiring}
 ${trend.url ? `Source: ${trend.url}` : ""}
 
-# Opening for the trendPost: ${archetype}
-${archetypeNote}
-Do not fall back on cricket / sambar-paneer / Samay / dating tropes unless the trend itself is literally about that.
+${modeBlock}
 
 # Reference posts (match this VOICE, length, and plain-text formatting, NOT the topic or the author's company)
 ${referenceBlock()}
 
 # Now write
-Return the JSON with both posts (trendPost + founderPost) and the three image fields. Plain text only. No unicode bold, no markdown emphasis, no hashtag block.`;
+Return the JSON with postText and the three image fields. Plain text only. No unicode bold, no markdown emphasis, no hashtag block.`;
 
-  const res = await openai.chat.completions.create({
-    model: config.openai.textModel,
-    response_format: {
-      type: "json_schema",
-      json_schema: {
-        name: "linkedin_post",
-        strict: true,
-        schema: {
-          type: "object",
-          additionalProperties: false,
-          required: ["trendPost", "founderPost", "imageHook", "imageTagline", "imageCenterPrompt"],
-          properties: {
-            trendPost: { type: "string" },
-            founderPost: { type: "string" },
-            imageHook: { type: "string" },
-            imageTagline: { type: "string" },
-            imageCenterPrompt: { type: "string" },
-          },
-        },
-      },
-    },
-    messages: [
-      { role: "system", content: styleGuide },
-      { role: "user", content: userMsg },
-    ],
-  });
+  const parsed = await runWriter(styleGuide, userMsg);
+  return finish(trend, postType, parsed);
+}
 
-  const content = res.choices[0]?.message?.content ?? "{}";
-  const parsed = JSON.parse(content) as {
-    trendPost?: string;
-    founderPost?: string;
-    imageHook?: string;
-    imageTagline?: string;
-    imageCenterPrompt?: string;
+// Dottr-style product showcase for mylynk.ai. No trend bridge required; leads
+// with a mylynk.ai capability. Paired with a companion video downstream.
+export async function writeDottrPost(showcase: ShowcaseAngle): Promise<DraftPost> {
+  const userMsg = `# Showcase focus for this post
+Lead with ${showcase.focus}
+Open on this pain: ${showcase.pain}
+
+# Reference post (match this STRUCTURE and energy, adapted to mylynk.ai, NOT the topic or the company Dottr)
+${dottrRef}
+
+# Now write
+Return the JSON with postText and the three image fields. Follow the shape: pain, who feels it, reframe, "that's why we built mylynk.ai", how it works, the payoff, a punchy close, "mylynk.ai is live today", and end pointing at the video. Plain text, no em-dashes. A small hashtag set on the last line is fine.`;
+
+  // A synthetic "trend" so the DraftPost shape (history, slack header) still
+  // works; the showcase key doubles as the theme for anti-repetition.
+  const trend: RankedTrend = {
+    title: `mylynk.ai showcase: ${showcase.key}`,
+    source: "rss",
+    angle: showcase.focus,
+    bridgeToHiring: showcase.focus,
+    bucket: "business",
+    theme: `showcase-${showcase.key}`,
   };
 
-  if (
-    !parsed.trendPost ||
-    !parsed.founderPost ||
-    !parsed.imageHook ||
-    !parsed.imageTagline ||
-    !parsed.imageCenterPrompt
-  ) {
-    throw new Error(`writer: malformed output: ${content.slice(0, 200)}`);
-  }
-
-  return {
-    trend,
-    postText: toPlainPost(parsed.trendPost),
-    postTextFounder: toPlainPost(parsed.founderPost),
-    imageHook: stripDashes(parsed.imageHook),
-    imageTagline: stripDashes(parsed.imageTagline),
-    imageCenterPrompt: parsed.imageCenterPrompt,
-  };
+  const parsed = await runWriter(dottrStyleGuide, userMsg);
+  return finish(trend, "dottr", parsed);
 }

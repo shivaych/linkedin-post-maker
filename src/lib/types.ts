@@ -63,13 +63,25 @@ export interface RankedTrend {
   archetype?: Archetype;
 }
 
+// The three post styles a weekly run mixes. Each draft is ONE finished post of
+// one of these types (no A/B pick anymore):
+//   trend    - a trend bridged to a hiring / culture-fit insight
+//   founder  - a first-person build-in-public post from Sumanyu
+//   dottr    - a product showcase for mylynk.ai in the Dottr launch style,
+//              delivered with a companion video
+export type PostType = "trend" | "founder" | "dottr";
+
 export interface DraftPost {
   trend: RankedTrend;
-  // Trend-bridged version (primary). Kept as `postText` so existing callers
-  // (history, local dump, slack header) keep working unchanged.
+  // Which of the three mix styles this draft is. Optional so hand-built one-off
+  // scripts (aiVideo, sendOne, sendVideo, testSlack) that predate the mix keep
+  // compiling; the main pipeline always sets it.
+  postType?: PostType;
+  // The single finished post for this draft, already in its assigned voice.
   postText: string;
-  // First-person build-in-public version. Delivered alongside so the human
-  // picks the stronger of the two.
+  // Legacy second version. The mix pipeline leaves this empty (one post per
+  // draft); the old A/B two-post writer and the one-off scripts still set it,
+  // and Slack renders the A/B layout only when it is non-empty.
   postTextFounder: string;
   imageHook: string;
   imageTagline: string;

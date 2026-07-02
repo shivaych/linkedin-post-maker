@@ -1,19 +1,52 @@
-import { config } from "./lib/config.js";
+import { config, trendsNeeded, postsPerRun } from "./lib/config.js";
 import { scoutTrends } from "./trends/scout.js";
 import { rankTrends } from "./ranker.js";
-import { writePost } from "./writer.js";
+import { writeTrendPost, writeDottrPost } from "./writer.js";
 import { generateImage } from "./image.js";
 import { generateVideo } from "./video.js";
 import { deliverToSlack } from "./slack.js";
 import { recentThemes, appendHistory } from "./lib/history.js";
-import type { DraftPost } from "./lib/types.js";
+import { showcaseAngles } from "./voice/dottrRefs.js";
+import type { DraftPost, PostType, RankedTrend } from "./lib/types.js";
 
 function weekLabel(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Whole days since epoch, used to rotate which showcase angles lead each week.
+function weekOffset(): number {
+  return Math.floor(Date.now() / 86_400_000 / 7);
+}
+
+// A single unit of work: which style to write, and (for trend/founder) which
+// ranked trend seeds it.
+interface PlanItem {
+  postType: PostType;
+  trend?: RankedTrend;
+}
+
+// Build the weekly mix: config.mix.trend trend posts, then config.mix.founder
+// founder posts (each seeded by a ranked trend), then config.mix.dottr dottr
+// showcases (rotated through the showcase angles).
+function buildPlan(ranked: RankedTrend[]): PlanItem[] {
+  const plan: PlanItem[] = [];
+  let t = 0;
+  for (let i = 0; i < config.mix.trend && t < ranked.length; i++) {
+    plan.push({ postType: "trend", trend: ranked[t++]! });
+  }
+  for (let i = 0; i < config.mix.founder && t < ranked.length; i++) {
+    plan.push({ postType: "founder", trend: ranked[t++]! });
+  }
+  for (let i = 0; i < config.mix.dottr; i++) {
+    plan.push({ postType: "dottr" });
+  }
+  return plan;
+}
+
 async function main(): Promise<void> {
-  console.log(`[run] starting week of ${weekLabel()} · target ${config.postsPerRun} drafts`);
+  console.log(
+    `[run] starting week of ${weekLabel()} · mix ${config.mix.trend} trend + ${config.mix.founder} founder + ${config.mix.dottr} dottr = ${postsPerRun}`
+  );
 
   const raw = await scoutTrends();
   if (raw.length === 0) {
@@ -23,17 +56,29 @@ async function main(): Promise<void> {
   const avoid = await recentThemes(config.historyWeeks);
   if (avoid.length) console.log(`[run] avoiding ${avoid.length} recent themes`);
 
-  const ranked = await rankTrends(raw, config.postsPerRun, avoid);
-  if (ranked.length === 0) {
+  const ranked = await rankTrends(raw, trendsNeeded, avoid);
+  if (ranked.length === 0 && trendsNeeded > 0) {
     throw new Error("Ranker returned 0 picks — check the model output.");
   }
 
+  const plan = buildPlan(ranked);
   const drafts: DraftPost[] = [];
-  for (let i = 0; i < ranked.length; i++) {
-    const trend = ranked[i]!;
-    console.log(`[run] writing draft ${i + 1}/${ranked.length}: ${trend.title}`);
+  let dottrSeen = 0;
+
+  for (let i = 0; i < plan.length; i++) {
+    const item = plan[i]!;
+    const label =
+      item.postType === "dottr" ? `dottr showcase` : `${item.postType}: ${item.trend!.title}`;
+    console.log(`[run] writing draft ${i + 1}/${plan.length} (${label})`);
     try {
-      const draft = await writePost(trend);
+      let draft: DraftPost;
+      if (item.postType === "dottr") {
+        const angle = showcaseAngles[(weekOffset() * config.mix.dottr + dottrSeen++) % showcaseAngles.length]!;
+        draft = await writeDottrPost(angle);
+      } else {
+        draft = await writeTrendPost(item.trend!, item.postType);
+      }
+
       try {
         draft.imageDataUrl = await generateImage({
           hook: draft.imageHook,
@@ -42,18 +87,21 @@ async function main(): Promise<void> {
           seed: i,
         });
       } catch (err) {
-        console.warn(`[run] image build failed for "${trend.title}":`, (err as Error).message);
+        console.warn(`[run] image build failed for draft ${i + 1}:`, (err as Error).message);
       }
-      if (config.generateVideo) {
+
+      // Only the dottr showcases carry a video.
+      if (item.postType === "dottr" && config.videoMode !== "none") {
         try {
           draft.videoPath = await generateVideo(draft, i + 1);
         } catch (err) {
-          console.warn(`[run] video build failed for "${trend.title}":`, (err as Error).message);
+          console.warn(`[run] video build failed for draft ${i + 1}:`, (err as Error).message);
         }
       }
+
       drafts.push(draft);
     } catch (err) {
-      console.error(`[run] draft failed for "${trend.title}":`, (err as Error).message);
+      console.error(`[run] draft failed (${label}):`, (err as Error).message);
     }
   }
 
@@ -61,8 +109,14 @@ async function main(): Promise<void> {
     throw new Error("No drafts generated successfully.");
   }
 
-  // Record this week's picks so next week's ranker avoids repeating them.
-  await appendHistory(weekLabel(), drafts.map((d) => d.trend), config.historyWeeks);
+  // Record this week's trend-backed picks so next week's ranker avoids them.
+  // Dottr showcases use synthetic themes, so skip them here.
+  const usedTrends = drafts
+    .filter((d) => d.postType !== "dottr")
+    .map((d) => d.trend);
+  if (usedTrends.length) {
+    await appendHistory(weekLabel(), usedTrends, config.historyWeeks);
+  }
 
   if (config.dryRun) {
     console.log("[run] DRY_RUN=true — skipping Slack");
@@ -71,8 +125,8 @@ async function main(): Promise<void> {
     await mkdir("out", { recursive: true });
     for (let i = 0; i < drafts.length; i++) {
       const d = drafts[i]!;
-      const combined = `=== Version A · trend ===\n\n${d.postText}\n\n\n=== Version B · founder ===\n\n${d.postTextFounder}\n`;
-      await writeFile(path.join("out", `draft-${i + 1}.txt`), combined, "utf8");
+      const head = `[${d.postType ?? "post"}] ${d.trend.title}\n\n`;
+      await writeFile(path.join("out", `draft-${i + 1}.txt`), head + d.postText + "\n", "utf8");
       if (d.imageDataUrl?.startsWith("data:image")) {
         const b64 = d.imageDataUrl.split(",")[1] ?? "";
         await writeFile(path.join("out", `draft-${i + 1}.png`), Buffer.from(b64, "base64"));

@@ -2,9 +2,21 @@ import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { config, slackMode } from "./lib/config.js";
 import { uploadPng } from "./lib/imageHost.js";
-import type { DraftPost } from "./lib/types.js";
+import type { DraftPost, PostType } from "./lib/types.js";
 
 const OUT_DIR = path.resolve("out");
+
+// Human-friendly tag for the draft header so the mix is easy to skim.
+const POST_TYPE_LABEL: Record<PostType, string> = {
+  trend: "trend",
+  founder: "founder",
+  dottr: "showcase + video",
+};
+
+function draftHeader(draft: DraftPost, idx: number, total: number, weekLabel: string): string {
+  const kind = draft.postType ? POST_TYPE_LABEL[draft.postType] : draft.trend.bucket;
+  return `📌 *Draft ${idx}/${total}* — _${kind}_ · *${escapeText(draft.trend.title)}*  ·  _week of ${weekLabel}_`;
+}
 
 interface DeliveryContext {
   weekLabel: string;
@@ -69,7 +81,7 @@ interface SendArgs {
 async function sendViaWebhook({ draft, idx, total, weekLabel }: SendArgs): Promise<void> {
   if (!config.slack.webhookUrl) return;
 
-  const header = `📌 *Draft ${idx}/${total}* — _${draft.trend.bucket}_ · *${escapeText(draft.trend.title)}*  ·  _week of ${weekLabel}_`;
+  const header = draftHeader(draft, idx, total, weekLabel);
   const textBlocks: unknown[] = [
     { type: "section", text: { type: "mrkdwn", text: header } },
   ];
@@ -126,7 +138,7 @@ interface BotSendArgs extends SendArgs {
 }
 
 async function sendViaBot({ draft, idx, total, weekLabel, imageLocalPath, videoLocalPath }: BotSendArgs): Promise<void> {
-  const header = `📌 *Draft ${idx}/${total}* — _${draft.trend.bucket}_ · *${escapeText(draft.trend.title)}*  ·  _week of ${weekLabel}_`;
+  const header = draftHeader(draft, idx, total, weekLabel);
   const text = draft.postTextFounder
     ? `${header}\n\n*Version A · trend*\n\`\`\`\n${draft.postText}\n\`\`\`\n\n*Version B · founder*\n\`\`\`\n${draft.postTextFounder}\n\`\`\``
     : `${header}\n\n\`\`\`\n${draft.postText}\n\`\`\``;
