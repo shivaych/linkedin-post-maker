@@ -1,12 +1,13 @@
 import { config, trendsNeeded, postsPerRun } from "./lib/config.js";
 import { scoutTrends } from "./trends/scout.js";
 import { rankTrends } from "./ranker.js";
-import { writeTrendPost, writeDottrPost } from "./writer.js";
+import { writeTrendPost, writeDottrPost, writeInsightPost } from "./writer.js";
 import { generateImage } from "./image.js";
 import { generateVideo } from "./video.js";
 import { deliverToSlack } from "./slack.js";
 import { recentThemes, appendHistory } from "./lib/history.js";
 import { showcaseAngles } from "./voice/dottrRefs.js";
+import { insightSeeds } from "./voice/insightRefs.js";
 import type { DraftPost, PostType, RankedTrend } from "./lib/types.js";
 
 function weekLabel(): string {
@@ -40,12 +41,15 @@ function buildPlan(ranked: RankedTrend[]): PlanItem[] {
   for (let i = 0; i < config.mix.dottr; i++) {
     plan.push({ postType: "dottr" });
   }
+  for (let i = 0; i < config.mix.insight; i++) {
+    plan.push({ postType: "insight" });
+  }
   return plan;
 }
 
 async function main(): Promise<void> {
   console.log(
-    `[run] starting week of ${weekLabel()} · mix ${config.mix.trend} trend + ${config.mix.founder} founder + ${config.mix.dottr} dottr = ${postsPerRun}`
+    `[run] starting week of ${weekLabel()} · mix ${config.mix.trend} trend + ${config.mix.founder} founder + ${config.mix.dottr} dottr + ${config.mix.insight} insight = ${postsPerRun}`
   );
 
   const raw = await scoutTrends();
@@ -64,17 +68,25 @@ async function main(): Promise<void> {
   const plan = buildPlan(ranked);
   const drafts: DraftPost[] = [];
   let dottrSeen = 0;
+  let insightSeen = 0;
 
   for (let i = 0; i < plan.length; i++) {
     const item = plan[i]!;
     const label =
-      item.postType === "dottr" ? `dottr showcase` : `${item.postType}: ${item.trend!.title}`;
+      item.postType === "dottr"
+        ? `dottr showcase`
+        : item.postType === "insight"
+          ? `insight essay`
+          : `${item.postType}: ${item.trend!.title}`;
     console.log(`[run] writing draft ${i + 1}/${plan.length} (${label})`);
     try {
       let draft: DraftPost;
       if (item.postType === "dottr") {
         const angle = showcaseAngles[(weekOffset() * config.mix.dottr + dottrSeen++) % showcaseAngles.length]!;
         draft = await writeDottrPost(angle);
+      } else if (item.postType === "insight") {
+        const seed = insightSeeds[(weekOffset() * config.mix.insight + insightSeen++) % insightSeeds.length]!;
+        draft = await writeInsightPost(seed);
       } else {
         draft = await writeTrendPost(item.trend!, item.postType);
       }
@@ -110,9 +122,9 @@ async function main(): Promise<void> {
   }
 
   // Record this week's trend-backed picks so next week's ranker avoids them.
-  // Dottr showcases use synthetic themes, so skip them here.
+  // Dottr showcases and insight essays use synthetic themes, so skip them here.
   const usedTrends = drafts
-    .filter((d) => d.postType !== "dottr")
+    .filter((d) => d.postType === "trend" || d.postType === "founder")
     .map((d) => d.trend);
   if (usedTrends.length) {
     await appendHistory(weekLabel(), usedTrends, config.historyWeeks);

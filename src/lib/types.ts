@@ -69,7 +69,9 @@ export interface RankedTrend {
 //   founder  - a first-person build-in-public post from Sumanyu
 //   dottr    - a product showcase for mylynk.ai in the Dottr launch style,
 //              delivered with a companion video
-export type PostType = "trend" | "founder" | "dottr";
+//   insight  - a short, problem-first personal realization essay (no pitch),
+//              modeled on Muskaan Sancheti's LinkedIn post
+export type PostType = "trend" | "founder" | "dottr" | "insight";
 
 export interface DraftPost {
   trend: RankedTrend;

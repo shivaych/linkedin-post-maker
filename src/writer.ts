@@ -3,6 +3,7 @@ import { config } from "./lib/config.js";
 import { styleGuide } from "./voice/styleGuide.js";
 import { founderRefs } from "./voice/founderRefs.js";
 import { dottrRef, dottrStyleGuide, type ShowcaseAngle } from "./voice/dottrRefs.js";
+import { insightRef, insightStyleGuide, type InsightSeed } from "./voice/insightRefs.js";
 import { toPlainPost, stripDashes } from "./lib/unicode.js";
 import type { Archetype, RankedTrend, DraftPost, PostType } from "./lib/types.js";
 
@@ -138,4 +139,32 @@ Return the JSON with postText and the three image fields. Follow the shape: pain
 
   const parsed = await runWriter(dottrStyleGuide, userMsg);
   return finish(trend, "dottr", parsed);
+}
+
+// Problem-first realization essay (Muskaan-style). Standalone, no trend bridge
+// required; the mylynk.ai mention is optional and soft. No companion video.
+export async function writeInsightPost(seed: InsightSeed): Promise<DraftPost> {
+  const userMsg = `# Seed for this realization
+Start from this common approach or belief: ${seed.tension}
+Land the reframe on this shift: ${seed.reframe}
+
+# Reference post (match this STRUCTURE, length, and candid energy, NOT the topic; the author is not Sumanyu)
+${insightRef}
+
+# Now write
+Return the JSON with postText and the three image fields. Follow the shape: personal confession, how most people approach it, honest admission it did not work, the realization you operate the opposite way, one concrete small example, a "maybe the goal isn't X, maybe it's Y" reframe, and a soft one-line close. Plain text, no em-dashes, no hashtags. Do not turn it into a mylynk.ai pitch; a passing mention is optional and often better left out.`;
+
+  // A synthetic "trend" so the DraftPost shape (history, slack header) still
+  // works; the seed key doubles as the theme for anti-repetition.
+  const trend: RankedTrend = {
+    title: `insight: ${seed.key}`,
+    source: "rss",
+    angle: seed.reframe,
+    bridgeToHiring: seed.reframe,
+    bucket: "business",
+    theme: `insight-${seed.key}`,
+  };
+
+  const parsed = await runWriter(insightStyleGuide, userMsg);
+  return finish(trend, "insight", parsed);
 }

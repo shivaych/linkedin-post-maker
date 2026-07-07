@@ -34,11 +34,12 @@ export const config = {
   dryRun: opt("DRY_RUN", "false").toLowerCase() === "true",
   historyWeeks: Math.max(1, Number(opt("HISTORY_WEEKS", "4"))),
   // Weekly post mix: each run produces this many finished posts, one per draft,
-  // split across the three styles. Defaults 3 trend + 4 founder + 3 dottr = 10.
+  // split across the styles. Defaults 3 trend + 4 founder + 3 dottr + 2 insight.
   mix: {
     trend: Math.max(0, Number(opt("MIX_TREND", "3"))),
     founder: Math.max(0, Number(opt("MIX_FOUNDER", "4"))),
     dottr: Math.max(0, Number(opt("MIX_DOTTR", "3"))),
+    insight: Math.max(0, Number(opt("MIX_INSIGHT", "2"))),
   },
   // Video for the dottr showcase posts. "poster" = free deterministic ffmpeg
   // Ken Burns motion poster from the branded still (needs ffmpeg on PATH).
@@ -50,10 +51,11 @@ export const config = {
 };
 
 // Trend-backed posts (trend + founder styles) need a ranked trend each; dottr
-// showcases don't. This is how many trends the ranker must return.
+// showcases and insight essays don't. This is how many trends the ranker must return.
 export const trendsNeeded = config.mix.trend + config.mix.founder;
 // Total finished posts per run.
-export const postsPerRun = config.mix.trend + config.mix.founder + config.mix.dottr;
+export const postsPerRun =
+  config.mix.trend + config.mix.founder + config.mix.dottr + config.mix.insight;
 
 export function hasReddit(): boolean {
   return Boolean(

@@ -11,6 +11,7 @@ const POST_TYPE_LABEL: Record<PostType, string> = {
   trend: "trend",
   founder: "founder",
   dottr: "showcase + video",
+  insight: "insight",
 };
 
 function draftHeader(draft: DraftPost, idx: number, total: number, weekLabel: string): string {
